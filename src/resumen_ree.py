@@ -113,7 +113,7 @@ def main():
 
     # 2. Rellenar días faltantes de REE de los últimos 7 días
     try:
-        recovered = fill_missing_days(CSV_PATH, days_back=7)
+        recovered = fill_missing_days(CSV_PATH, days_back=14)
         if recovered:
             recovered_display = [datetime.datetime.strptime(d, '%Y-%m-%d').strftime('%d/%m') for d in recovered]
             print(f"Recuperados: {', '.join(recovered_display)}")
@@ -123,8 +123,13 @@ def main():
     # 3. Obtener datos de ayer y anteayer (un solo intento, sin esperas)
     try:
         data = fetch_data(day_before_str, yesterday_str, retries=0)
-    except REEApiError:
-        print(f"REE aún no ha publicado los datos de {yesterday_str}; se recuperarán automáticamente en la próxima ejecución")
+    except REEApiError as e:
+        err_msg = str(e)
+        if err_msg.startswith("HTTP "):
+            code = err_msg.split()[1]
+            print(f"REE no disponible (error {code}), se reintentará")
+        else:
+            print(f"REE no disponible ({err_msg}), se reintentará")
         sys.exit(0)
     except REEZeroDataError as e:
         print(f"DATOS A CERO: {e}", file=sys.stderr)

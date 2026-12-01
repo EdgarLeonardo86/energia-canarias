@@ -201,7 +201,7 @@ def parse_day_stats(included, target_date_str, csv_path=None):
     }
 
 
-def fill_missing_days(csv_path, days_back=7):
+def fill_missing_days(csv_path, days_back=14):
     """
     Revisa los últimos N días en el histórico y rellena los que falten.
     Un solo intento por día (retries=0), sin esperas.
