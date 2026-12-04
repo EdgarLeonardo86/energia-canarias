@@ -14,6 +14,7 @@ MODEL_PATH = os.path.join(BASE_DIR, 'models', 'modelo_eolica_model.pkl')
 CSV_HIST = os.path.join(BASE_DIR, 'data', 'historico.csv')
 CSV_PRED = os.path.join(BASE_DIR, 'data', 'predicciones.csv')
 JSON_PRED = os.path.join(BASE_DIR, 'data', 'prediccion_hoy.json')
+CSV_SHADOW = os.path.join(BASE_DIR, 'data', 'predicciones_sombra.csv')
 
 PUNTOS = [
     {"nombre": "Arinaga", "lat": 27.86, "lon": -15.39},
@@ -114,21 +115,21 @@ def update_pending_predictions():
         df_pred.to_csv(CSV_PRED, index=False, lineterminator='\n')
 
 def get_today_prediction_from_csv():
-    """Lee la predicción de hoy desde data/predicciones.csv"""
-    if not os.path.exists(CSV_PRED):
+    """Lee la predicción de hoy desde data/predicciones_sombra.csv"""
+    if not os.path.exists(CSV_SHADOW):
         return None
-    df = pd.read_csv(CSV_PRED)
+    df = pd.read_csv(CSV_SHADOW)
     today_str = datetime.date.today().strftime('%Y-%m-%d')
     row = df[df['fecha'].astype(str) == today_str]
     if len(row) > 0:
-        pred = row['prediccion_eolica_pct'].values[0]
+        pred = row['prediccion'].values[0]
         if pd.notna(pred) and str(pred) != '':
             return float(pred)
     return None
 
 def get_yesterday_summary():
     """Obtiene resumen de ayer solo si el día está completo en historico.csv"""
-    if not os.path.exists(CSV_PRED):
+    if not os.path.exists(CSV_SHADOW):
         return None, None, None
     
     yesterday = (datetime.date.today() - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
@@ -142,17 +143,17 @@ def get_yesterday_summary():
             return None, None, None
     
     # SEGUNDO: leer predicción de ayer desde CSV
-    df = pd.read_csv(CSV_PRED)
+    df = pd.read_csv(CSV_SHADOW)
     row = df[df['fecha'].astype(str) == yesterday]
     if len(row) == 0:
         return None, None, None
     
-    pred = row['prediccion_eolica_pct'].values[0]
-    real = row['real_eolica_pct'].values[0]
-    err = row['error_pct'].values[0]
+    pred = row['prediccion'].values[0]
+    real = row['real'].values[0]
+    err = row['error'].values[0]
     
     if pd.notna(real) and str(real) != '' and str(real) != 'nan':
-        return pred, float(real), float(err)
+        return pred, float(real), float(abs(err))
     else:
         return pred, None, None
 
@@ -174,22 +175,22 @@ def calculate_mae_30d():
     """Calcula MAE de las predicciones con valor real de los últimos 30 días.
     Solo usa días completos (presentes en historico.csv).
     Devuelve tupla (mae, n_dias)"""
-    if not os.path.exists(CSV_PRED) or not os.path.exists(CSV_HIST):
+    if not os.path.exists(CSV_SHADOW) or not os.path.exists(CSV_HIST):
         return None, 0
-    df = pd.read_csv(CSV_PRED)
+    df = pd.read_csv(CSV_SHADOW)
     df['fecha'] = pd.to_datetime(df['fecha'])
     df_hist = pd.read_csv(CSV_HIST)
     hist_dates = set(df_hist['fecha'].astype(str).unique())
     cutoff = datetime.date.today() - datetime.timedelta(days=30)
     df_recent = df[(df['fecha'] >= pd.Timestamp(cutoff)) & (df['fecha'] <= pd.Timestamp(datetime.date.today() - datetime.timedelta(days=1)))]
     # Filtrar solo filas con real, error y día completo en historico
-    df_valid = df_recent.dropna(subset=['real_eolica_pct', 'error_pct'])
-    df_valid = df_valid[(df_valid['real_eolica_pct'] != '') & (df_valid['error_pct'] != '')]
+    df_valid = df_recent.dropna(subset=['real', 'error'])
+    df_valid = df_valid[(df_valid['real'] != '') & (df_valid['error'] != '')]
     # Filtrar solo días completos (en historico)
     df_valid = df_valid[df_valid['fecha'].astype(str).isin(hist_dates)]
     if len(df_valid) == 0:
         return None, 0
-    mae = df_valid['error_pct'].mean()
+    mae = df_valid['error'].astype(float).abs().mean()
     return round(float(mae), 2), len(df_valid)
 
 def save_json_today(date_str, pred_pct, real_yest_pct, err_yest_pp, ren_yest_pct, mae_30d, n_dias_mae):
@@ -201,7 +202,8 @@ def save_json_today(date_str, pred_pct, real_yest_pct, err_yest_pp, ren_yest_pct
         'error_ayer_pp': round(err_yest_pp, 2) if err_yest_pp is not None else None,
         'renovable_ayer_pct': round(ren_yest_pct, 2) if ren_yest_pct is not None else None,
         'mae_30d': round(mae_30d, 2) if mae_30d is not None else None,
-        'n_dias_mae': n_dias_mae if n_dias_mae is not None else 0
+        'n_dias_mae': n_dias_mae if n_dias_mae is not None else 0,
+        'modelo': 'Random Forest (ventana 60 días)'
     }
     os.makedirs(os.path.dirname(JSON_PRED), exist_ok=True)
     with open(JSON_PRED, 'w') as f:
