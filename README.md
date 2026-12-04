@@ -95,3 +95,24 @@ El sistema se ejecuta de forma autónoma mediante un **agente Hermes** con zona 
 - % renovable 2026: media **21,82 %**, mín **4,16 %**, máx **41,59 %**.
 - Modelo eólico robusto: **R² = 0.90**, **MAE = 2,19 p.p.**, mejora **66 %** vs. persistencia.
 - Dashboard Streamlit con visualizaciones interactivas.
+## Modelo de predicción (actualizado el 04/12/2026)
+
+Desde diciembre de 2026, la predicción diaria usa un **Random Forest** reentrenado cada día con los últimos 60 días.
+
+| Modelo | Error medio (MAE) | Sesgo | Periodo |
+|---|---|---|---|
+| Regresión lineal (anterior) | 4,70 p.p. | +4,30 | 18/11–03/12/2026 (15 días) |
+| Random Forest (actual) | 2,39 p.p. | −0,62 | Mismo periodo |
+
+Cómo se llegó a este cambio:
+
+1. El modelo lineal, entrenado con datos de verano, sobreestimó la eólica 14 de cada 15 días en otoño (deriva estacional).
+2. Una primera comparación daba un error casi nulo por una fuga de datos (las fechas de prueba estaban dentro del entrenamiento). Se descartó.
+3. Validación walk-forward: entrenar solo con los días anteriores y predecir el siguiente, usando las previsiones meteorológicas históricas de Open-Meteo.
+4. Dos semanas en paralelo ("modo sombra") antes de sustituir al modelo lineal.
+
+Limitación conocida: los días de mucho viento (eólica por encima del 15 %), el Random Forest se queda corto.
+
+El modelo lineal se sigue calculando como referencia en `data/predicciones.csv`; el Random Forest guarda sus resultados en `data/predicciones_sombra.csv`.
+
+![Real vs. dos modelos](graficas/linkedin/comparacion_modelos.png)
