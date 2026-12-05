@@ -2688,3 +2688,9 @@ fecha,tecnologia,mwh,porcentaje,total_mwh,porcentaje_renovable
 2026-12-03,Solar fotovoltaica,1069.02,4.17,25607.04,6.68
 2026-12-03,Turbina de gas,1023.27,4.00,25607.04,6.68
 2026-12-03,Turbina de vapor,3960.15,15.47,25607.04,6.68
+2026-12-04,Ciclo combinado,13755.53,53.84,25549.97,6.18
+2026-12-04,Eólica,629.65,2.46,25549.97,6.18
+2026-12-04,Motores diésel,5597.40,21.91,25549.97,6.18
+2026-12-04,Solar fotovoltaica,949.90,3.72,25549.97,6.18
+2026-12-04,Turbina de gas,826.02,3.23,25549.97,6.18
+2026-12-04,Turbina de vapor,3791.47,14.84,25549.97,6.18
