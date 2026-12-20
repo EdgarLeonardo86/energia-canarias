@@ -132,8 +132,8 @@ def main():
             print(f"REE no disponible ({err_msg}), se reintentará")
         sys.exit(0)
     except REEZeroDataError as e:
-        print(f"DATOS A CERO: {e}", file=sys.stderr)
-        sys.exit(1)
+        print(f"REE devuelve datos a cero ({e}), se reintentará")
+        sys.exit(0)
 
     included = data.get('included', [])
 
@@ -141,11 +141,11 @@ def main():
         prev_day_stats = parse_day_stats(included, day_before_str, CSV_PATH)
         yest_stats = parse_day_stats(included, yesterday_str, CSV_PATH)
     except REEZeroDataError as e:
-        print(f"DATOS A CERO: {e}", file=sys.stderr)
-        sys.exit(1)
+        print(f"REE devuelve datos a cero ({e}), se reintentará")
+        sys.exit(0)
     except REEIncompleteDataError as e:
-        print(f"DATO INCOMPLETO: {e}", file=sys.stderr)
-        sys.exit(1)
+        print(f"REE devuelve un día incompleto ({e}), se reintentará")
+        sys.exit(0)
 
     total_gen = yest_stats['total_gen']
     ren_pct = yest_stats['ren_pct']
