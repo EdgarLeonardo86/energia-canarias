@@ -1,10 +1,10 @@
 {
-  "fecha": "2026-12-21",
-  "prediccion_eolica_pct": 29.85,
-  "real_ayer_pct": null,
-  "error_ayer_pp": null,
-  "renovable_ayer_pct": null,
-  "mae_30d": 2.15,
-  "n_dias_mae": 28,
+  "fecha": "2026-12-22",
+  "prediccion_eolica_pct": 29.11,
+  "real_ayer_pct": 33.89,
+  "error_ayer_pp": 4.04,
+  "renovable_ayer_pct": 36.91,
+  "mae_30d": 2.31,
+  "n_dias_mae": 30,
   "modelo": "Random Forest (ventana 60 días)"
 }
