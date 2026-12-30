@@ -16,6 +16,8 @@ CSV_PRED = os.path.join(BASE_DIR, 'data', 'predicciones.csv')
 JSON_PRED = os.path.join(BASE_DIR, 'data', 'prediccion_hoy.json')
 CSV_SHADOW = os.path.join(BASE_DIR, 'data', 'predicciones_sombra.csv')
 
+MODELO_MEDIA = 'Media Random Forest + lineal'
+
 PUNTOS = [
     {"nombre": "Arinaga", "lat": 27.86, "lon": -15.39},
     {"nombre": "Granadilla", "lat": 28.08, "lon": -16.50},
@@ -127,73 +129,95 @@ def get_today_prediction_from_csv():
             return float(pred)
     return None
 
+def get_real_eolica():
+    """% eólico real por fecha desde historico.csv (solo días completos y validados)."""
+    if not os.path.exists(CSV_HIST):
+        return {}
+    df = pd.read_csv(CSV_HIST)
+    e = df[df['tecnologia'] == 'Eólica']
+    valores = pd.to_numeric(e['porcentaje'], errors='coerce')
+    return {str(f): float(p) for f, p in zip(e['fecha'], valores) if pd.notna(p)}
+
+def load_predicciones_unidas():
+    """Une por fecha la predicción del Random Forest (sombra) y la del lineal, y calcula su media."""
+    if not os.path.exists(CSV_SHADOW) or not os.path.exists(CSV_PRED):
+        return None
+    rf = pd.read_csv(CSV_SHADOW)[['fecha', 'prediccion']]
+    li = pd.read_csv(CSV_PRED)[['fecha', 'prediccion_eolica_pct']]
+    rf['fecha'] = rf['fecha'].astype(str)
+    li['fecha'] = li['fecha'].astype(str)
+    rf = rf.drop_duplicates('fecha', keep='last')
+    li = li.drop_duplicates('fecha', keep='last')
+    m = rf.merge(li, on='fecha', how='outer')
+    m['prediccion'] = pd.to_numeric(m['prediccion'], errors='coerce')
+    m['prediccion_eolica_pct'] = pd.to_numeric(m['prediccion_eolica_pct'], errors='coerce')
+    m['media'] = (m['prediccion'] + m['prediccion_eolica_pct']) / 2
+    return m
+
+def get_today_prediction(pred_lineal):
+    """Predicción de hoy: media de RF y lineal. Si falta uno, usa el otro y lo indica."""
+    rf_today = get_today_prediction_from_csv()
+    if rf_today is not None and pred_lineal is not None:
+        return (rf_today + float(pred_lineal)) / 2, MODELO_MEDIA
+    if pred_lineal is not None:
+        return float(pred_lineal), 'Lineal (respaldo: falta el Random Forest hoy)'
+    if rf_today is not None:
+        return rf_today, 'Random Forest (respaldo: falta el lineal hoy)'
+    return None, None
+
 def get_yesterday_summary():
-    """Obtiene resumen de ayer solo si el día está completo en historico.csv"""
-    if not os.path.exists(CSV_SHADOW):
-        return None, None, None
-    
+    """Predicción (media), real y error de ayer. El real solo si el día está completo en historico.csv"""
     yesterday = (datetime.date.today() - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
-    
-    # PRIMERO: verificar si ayer está en historico.csv (día completo)
-    if os.path.exists(CSV_HIST):
-        df_hist = pd.read_csv(CSV_HIST)
-        hist_dates = df_hist['fecha'].astype(str).unique()
-        if yesterday not in hist_dates:
-            # Día incompleto: no calcular error
-            return None, None, None
-    
-    # SEGUNDO: leer predicción de ayer desde CSV
-    df = pd.read_csv(CSV_SHADOW)
-    row = df[df['fecha'].astype(str) == yesterday]
+    m = load_predicciones_unidas()
+    if m is None:
+        return None, None, None
+    row = m[m['fecha'] == yesterday]
     if len(row) == 0:
         return None, None, None
-    
-    pred = row['prediccion'].values[0]
-    real = row['real'].values[0]
-    err = row['error'].values[0]
-    
-    if pd.notna(real) and str(real) != '' and str(real) != 'nan':
-        return pred, float(real), float(abs(err))
+    r = row.iloc[-1]
+    if pd.notna(r['media']):
+        pred = float(r['media'])
+    elif pd.notna(r['prediccion']):
+        pred = float(r['prediccion'])
+    elif pd.notna(r['prediccion_eolica_pct']):
+        pred = float(r['prediccion_eolica_pct'])
     else:
+        return None, None, None
+    real = get_real_eolica().get(yesterday)
+    if real is None:
         return pred, None, None
+    return pred, real, abs(pred - real)
 
 def get_renewable_yesterday():
-    """Obtiene % renovable de ayer desde historico.csv"""
+    """% renovable de ayer, leído de la columna porcentaje_renovable de historico.csv"""
     if not os.path.exists(CSV_HIST):
         return None
-    df_ree = pd.read_csv(CSV_HIST)
-    df_ree['fecha'] = pd.to_datetime(df_ree['fecha'])
-    yesterday = datetime.date.today() - datetime.timedelta(days=1)
-    yesterday_str = yesterday.strftime('%Y-%m-%d')
-    row = df_ree[(df_ree['fecha'] == yesterday_str) & (df_ree['tecnologia'].isin(['Eólica', 'Solar fotovoltaica', 'Hidroeólica', 'Otras renovables']))]
+    df = pd.read_csv(CSV_HIST)
+    yesterday_str = (datetime.date.today() - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
+    row = df[df['fecha'].astype(str) == yesterday_str]
     if len(row) == 0:
         return None
-    total_ren = row['porcentaje'].sum()
-    return round(float(total_ren), 2)
+    val = pd.to_numeric(row['porcentaje_renovable'], errors='coerce').iloc[0]
+    return round(float(val), 2) if pd.notna(val) else None
 
 def calculate_mae_30d():
-    """Calcula MAE de las predicciones con valor real de los últimos 30 días.
-    Solo usa días completos (presentes en historico.csv).
-    Devuelve tupla (mae, n_dias)"""
-    if not os.path.exists(CSV_SHADOW) or not os.path.exists(CSV_HIST):
+    """MAE de la media (RF + lineal) en los últimos 30 días con dato real. Devuelve (mae, n_dias)"""
+    m = load_predicciones_unidas()
+    if m is None:
         return None, 0
-    df = pd.read_csv(CSV_SHADOW)
-    df['fecha'] = pd.to_datetime(df['fecha'])
-    df_hist = pd.read_csv(CSV_HIST)
-    hist_dates = set(df_hist['fecha'].astype(str).unique())
-    cutoff = datetime.date.today() - datetime.timedelta(days=30)
-    df_recent = df[(df['fecha'] >= pd.Timestamp(cutoff)) & (df['fecha'] <= pd.Timestamp(datetime.date.today() - datetime.timedelta(days=1)))]
-    # Filtrar solo filas con real, error y día completo en historico
-    df_valid = df_recent.dropna(subset=['real', 'error'])
-    df_valid = df_valid[(df_valid['real'] != '') & (df_valid['error'] != '')]
-    # Filtrar solo días completos (en historico)
-    df_valid = df_valid[df_valid['fecha'].astype(str).isin(hist_dates)]
-    if len(df_valid) == 0:
+    real = get_real_eolica()
+    m['real_hist'] = m['fecha'].map(real)
+    fechas = pd.to_datetime(m['fecha'], errors='coerce')
+    hoy = datetime.date.today()
+    desde = pd.Timestamp(hoy - datetime.timedelta(days=30))
+    hasta = pd.Timestamp(hoy - datetime.timedelta(days=1))
+    v = m[(fechas >= desde) & (fechas <= hasta) & m['media'].notna() & m['real_hist'].notna()]
+    if len(v) == 0:
         return None, 0
-    mae = df_valid['error'].astype(float).abs().mean()
-    return round(float(mae), 2), len(df_valid)
+    mae = (v['media'] - v['real_hist']).abs().mean()
+    return round(float(mae), 2), len(v)
 
-def save_json_today(date_str, pred_pct, real_yest_pct, err_yest_pp, ren_yest_pct, mae_30d, n_dias_mae):
+def save_json_today(date_str, pred_pct, real_yest_pct, err_yest_pp, ren_yest_pct, mae_30d, n_dias_mae, modelo):
     """Guarda data/prediccion_hoy.json"""
     data = {
         'fecha': date_str,
@@ -203,7 +227,7 @@ def save_json_today(date_str, pred_pct, real_yest_pct, err_yest_pp, ren_yest_pct
         'renovable_ayer_pct': round(ren_yest_pct, 2) if ren_yest_pct is not None else None,
         'mae_30d': round(mae_30d, 2) if mae_30d is not None else None,
         'n_dias_mae': n_dias_mae if n_dias_mae is not None else 0,
-        'modelo': 'Random Forest (ventana 60 días)'
+        'modelo': modelo
     }
     os.makedirs(os.path.dirname(JSON_PRED), exist_ok=True)
     with open(JSON_PRED, 'w') as f:
@@ -213,7 +237,7 @@ def main():
     # 1. Completar cualquier predicción pendiente con datos reales disponibles
     update_pending_predictions()
     
-    # 2. Predecir hoy (para guardar en CSV)
+    # 2. Predecir hoy con el lineal (se guarda en predicciones.csv)
     model = load_model()
     features = get_today_forecast_wind()
     
@@ -230,18 +254,16 @@ def main():
         pred_yest, real_yest, err_yest = get_yesterday_summary()
         yesterday = (datetime.date.today() - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
         
-        # Get additional data for JSON
         ren_yest = get_renewable_yesterday()
         mae_30d, n_dias_mae = calculate_mae_30d()
         
-        # Leer predicción de hoy desde CSV (la guardada a las 08:15)
-        pred_today = get_today_prediction_from_csv()
+        # 3. Predicción publicada: media del RF (guardado a las 08:10) y del lineal
+        pred_today, modelo = get_today_prediction(pred)
         
-        # Save JSON
-        save_json_today(today_str, pred_today, real_yest, err_yest, ren_yest, mae_30d, n_dias_mae)
+        save_json_today(today_str, pred_today, real_yest, err_yest, ren_yest, mae_30d, n_dias_mae, modelo)
         
         print(f"=== Predicción Eólica para {today_str} ===")
-        print(f"Predicción % eólica hoy: {pred_today:.2f}%")
+        print(f"Predicción % eólica hoy: {pred_today:.2f}% ({modelo})")
         if pred_yest is not None:
             if real_yest is not None:
                 print(f"Ayer ({yesterday}): Predicción={pred_yest:.2f}% | Real={real_yest:.2f}% | Error={err_yest:.2f} p.p.")
