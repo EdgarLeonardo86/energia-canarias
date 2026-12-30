@@ -297,3 +297,97 @@ def fill_missing_days(csv_path, days_back=14):
             writer.writerows(all_rows)
 
     return successfully_recovered
+
+
+def refresh_recent_days(csv_path, days_back=7, log_path=None):
+    """
+    Vuelve a descargar los días ya guardados entre hoy-(days_back+1) y anteayer,
+    y sustituye los que REE haya corregido. Nunca sustituye un día bueno por uno
+    a cero o incompleto. Si log_path, anota cada corrección en ese CSV.
+    Devuelve [(fecha, renovable_pct_antes, renovable_pct_despues), ...].
+    """
+    import csv
+    import os
+    from collections import defaultdict
+
+    if not os.path.exists(csv_path):
+        return []
+
+    today = datetime.date.today()
+    end_date = today - datetime.timedelta(days=2)
+    start_date = today - datetime.timedelta(days=days_back + 1)
+
+    with open(csv_path, mode='r', encoding='utf-8', newline='') as f:
+        all_rows = list(csv.DictReader(f))
+
+    stored = {}
+    for r in all_rows:
+        fecha = r.get('fecha')
+        if fecha and fecha not in stored:
+            try:
+                stored[fecha] = (float(r['total_mwh']), float(r['porcentaje_renovable']))
+            except (KeyError, ValueError, TypeError):
+                pass
+
+    dates = []
+    current = start_date
+    while current <= end_date:
+        d = current.strftime('%Y-%m-%d')
+        if d in stored:
+            dates.append(d)
+        current += datetime.timedelta(days=1)
+    if not dates:
+        return []
+
+    month_data = defaultdict(list)
+    for d in dates:
+        month_data[d[:7]].append(d)
+
+    changes = []
+    for _, ds in month_data.items():
+        try:
+            data = fetch_data(ds[0], ds[-1], retries=0)
+        except (REEApiError, REEZeroDataError):
+            continue
+        included = data.get('included', [])
+        for d_str in ds:
+            try:
+                stats = parse_day_stats(included, d_str, csv_path)
+            except (REEZeroDataError, REEIncompleteDataError):
+                continue
+            old_total, old_ren = stored[d_str]
+            new_total = round(stats['total_gen'], 2)
+            new_ren = round(stats['ren_pct'], 2)
+            if abs(new_total - old_total) < 0.5 and abs(new_ren - old_ren) < 0.01:
+                continue
+            all_rows = [r for r in all_rows if r.get('fecha') != d_str]
+            for tech in stats['tech_data']:
+                pct = (tech['val'] / stats['total_gen'] * 100) if stats['total_gen'] > 0 else 0.0
+                all_rows.append({
+                    'fecha': d_str,
+                    'tecnologia': tech['title'],
+                    'mwh': f"{tech['val']:.2f}",
+                    'porcentaje': f"{pct:.2f}",
+                    'total_mwh': f"{stats['total_gen']:.2f}",
+                    'porcentaje_renovable': f"{stats['ren_pct']:.2f}"
+                })
+            changes.append((d_str, old_total, new_total, old_ren, new_ren))
+
+    if changes:
+        fieldnames = ['fecha', 'tecnologia', 'mwh', 'porcentaje', 'total_mwh', 'porcentaje_renovable']
+        all_rows.sort(key=lambda x: (x.get('fecha', ''), x.get('tecnologia', '')))
+        with open(csv_path, mode='w', newline='', encoding='utf-8') as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames, lineterminator='\n')
+            writer.writeheader()
+            writer.writerows(all_rows)
+        if log_path:
+            new_file = not os.path.exists(log_path)
+            with open(log_path, mode='a', newline='', encoding='utf-8') as f:
+                w = csv.writer(f, lineterminator='\n')
+                if new_file:
+                    w.writerow(['fecha_revision', 'fecha', 'total_mwh_antes', 'total_mwh_despues',
+                                'renovable_pct_antes', 'renovable_pct_despues'])
+                for d, ot, nt, orr, nr in changes:
+                    w.writerow([today.strftime('%Y-%m-%d'), d, f"{ot:.2f}", f"{nt:.2f}", f"{orr:.2f}", f"{nr:.2f}"])
+
+    return [(d, orr, nr) for d, ot, nt, orr, nr in changes]

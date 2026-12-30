@@ -126,6 +126,9 @@ def main():
         w_sunday = last_sunday - pd.Timedelta(weeks=w)
         w_monday = w_sunday - pd.Timedelta(days=6)
         label = f"{w_monday.strftime('%d/%m')} - {w_sunday.strftime('%d/%m')}"
+        n_dias = daily[(daily['fecha'] >= w_monday) & (daily['fecha'] <= w_sunday)]['fecha'].nunique()
+        if n_dias < 7:
+            label += f"\n({n_dias}/7 días)"
         week_labels.append(label)
         mask = (df_28['fecha'] >= w_monday) & (df_28['fecha'] <= w_sunday)
         df_28.loc[mask, 'semana_label'] = label
