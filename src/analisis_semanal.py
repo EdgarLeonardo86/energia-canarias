@@ -85,7 +85,7 @@ def main():
         max_date = max_day_row['fecha']
         min_date = min_day_row['fecha']
 
-        renewable_list = ['Eólica', 'Solar fotovoltaica', 'Hidroeólica', 'Otras renovables']
+        renewable_list = ['Eólica', 'Solar fotovoltaica', 'Hidroeólica', 'Otras renovables', 'Hidráulica', 'Biocombustibles']
         
         max_day_techs = df[(df['fecha'] == max_date) & (df['tecnologia'].isin(renewable_list))]
         top_tech_max = max_day_techs.loc[max_day_techs['mwh'].idxmax()]['tecnologia'] if len(max_day_techs) > 0 else "N/D"
@@ -137,6 +137,8 @@ def main():
 
     pivot_mix = df_28.pivot_table(index='semana_label', columns='tecnologia', values='mwh', aggfunc='sum')
     pivot_mix = pivot_mix.reindex(week_labels)
+    # Quitar tecnologías sin generación en estas semanas (REE incluye categorías vacías)
+    pivot_mix = pivot_mix.loc[:, pivot_mix.fillna(0).sum() > 0]
     pivot_mix_pct = pivot_mix.div(pivot_mix.sum(axis=1), axis=0) * 100
 
     fossil_techs = [t for t in pivot_mix_pct.columns if t in ['Ciclo combinado', 'Motores diésel', 'Turbina de vapor', 'Turbina de gas']]
@@ -152,7 +154,9 @@ def main():
         'Otras renovables': '#c7e9c0',
         'Hidroeólica': '#74c476',
         'Solar fotovoltaica': '#ffeda0',
-        'Eólica': '#238b45'
+        'Eólica': '#238b45',
+        'Biocombustibles': '#addd8e',
+        'Hidráulica': '#41b6c4'
     }
     bar_colors = [color_map.get(t, '#cccccc') for t in ordered_techs]
 
