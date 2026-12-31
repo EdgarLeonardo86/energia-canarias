@@ -115,7 +115,7 @@ def main():
     plt.xticks(rotation=30)
     plt.tight_layout()
     chart1_path = os.path.join(GRAF_DIR, 'evolucion_renovable_90d.png')
-    plt.savefig(chart1_path, dpi=300)
+    plt.savefig(chart1_path, dpi=150)
     plt.close()
 
     # 4. Gráfica 2: Barras apiladas mix tecnológico 4 semanas naturales (lunes a domingo)
@@ -170,7 +170,7 @@ def main():
     plt.grid(axis='y', linestyle='--', alpha=0.6)
     plt.tight_layout()
     chart2_path = os.path.join(GRAF_DIR, 'mix_tecnologia_4sem.png')
-    plt.savefig(chart2_path, dpi=300)
+    plt.savefig(chart2_path, dpi=150)
     plt.close()
 
     # MEDIA tags for the charts
