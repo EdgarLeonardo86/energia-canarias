@@ -102,7 +102,7 @@ def load_training_data():
 
     forecast_data = {}
     for nombre, (lat, lon) in PUNTOS_COORDS.items():
-        url = f'https://historical-forecast-api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&daily=wind_speed_10m_mean,wind_gusts_10m_max&start_date=2026-01-01&end_date=2026-11-30&timezone=UTC'
+        url = f'https://historical-forecast-api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&daily=wind_speed_10m_mean,wind_gusts_10m_max&start_date=2026-01-01&end_date={datetime.date.today() - datetime.timedelta(days=1)}&timezone=UTC'
         data = descargar_json(url)
         daily = data.get('daily', {})
         df = pd.DataFrame({
